@@ -1,5 +1,15 @@
 [
   {
+    "version": "v2026.12.0",
+    "date": "2026-12-03",
+    "summary": "Backups now save each customer's current address and include customers added after the first import.",
+    "highlights": [
+      "Name, address, city, state, ZIP and notes edits now appear in the customer rows of the backup CSV instead of the values from the first import.",
+      "Customers added in the app after the first import now get their own customer row in the backup, so restoring a backup keeps them on the route.",
+      "Customers you have not edited are written exactly as before."
+    ]
+  },
+  {
     "version": "v2026.3.0",
     "date": "2026-03-14",
     "summary": "Editing a customer's dozens is now permanent and no longer reverts after the weekly run resets.",

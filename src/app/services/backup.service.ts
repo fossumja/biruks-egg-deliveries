@@ -17,6 +17,8 @@ interface ExportDiagnosticPayload {
   exportContext: ExportAttemptContext;
 }
 
+type IdentityField = 'name' | 'address' | 'city' | 'state' | 'zip' | 'notes';
+
 type ExportFailureStep =
   | 'load-deliveries'
   | 'load-import-state'
@@ -323,6 +325,15 @@ export class BackupService {
     });
 
     const rows: string[][] = [];
+    const identityColumns = this.findIdentityColumns(baseHeaders);
+    const deliveriesByBaseRowId = new Map<string, Delivery[]>();
+    deliveries.forEach((delivery) => {
+      const baseRowId = delivery.baseRowId;
+      if (!baseRowId) return;
+      const list = deliveriesByBaseRowId.get(baseRowId) ?? [];
+      list.push(delivery);
+      deliveriesByBaseRowId.set(baseRowId, list);
+    });
 
     // 1) Delivery rows – one per baseRowId, using importState as baseline.
     Object.entries(state.rowsByBaseRowId).forEach(([baseRowId, originalValues]) => {
@@ -341,6 +352,19 @@ export class BackupService {
         rowVals[targetIndex] = String(currentDelivery.dozens ?? 0);
       }
 
+      // Overlay the customer's current name/address/notes when they were
+      // edited after the import, so backups carry today's details.
+      const edited = this.pickEditedDelivery(
+        deliveriesByBaseRowId.get(baseRowId) ?? [],
+        paddedOriginal,
+        identityColumns
+      );
+      if (edited) {
+        identityColumns.forEach(({ index, field }) => {
+          rowVals[1 + index] = this.identityValue(edited, field);
+        });
+      }
+
       const totals = totalsMap.get(baseRowId);
       if (totals) {
         const donationIdx = finalHeaders.indexOf('TotalDonation');
@@ -351,6 +375,30 @@ export class BackupService {
         if (taxableIdx >= 0) rowVals[taxableIdx] = totals.taxable.toFixed(2);
       }
 
+      rows.push(rowVals);
+    });
+
+    // 1b) Delivery rows for customers added after the import (e.g. NEW_ ids),
+    // so a restore keeps them as customers instead of only as history.
+    deliveriesByBaseRowId.forEach((candidates, baseRowId) => {
+      if (Object.prototype.hasOwnProperty.call(state.rowsByBaseRowId, baseRowId)) return;
+      const delivery = this.pickNewestDelivery(candidates);
+      if (!this.identityValue(delivery, 'name') && !this.identityValue(delivery, 'address')) return;
+      const rowVals = new Array<string>(finalHeaders.length).fill('');
+      rowVals[0] = 'Delivery';
+      baseHeaders.forEach((header, i) => {
+        const value = this.newCustomerBaseValue(header, delivery);
+        if (value != null) rowVals[1 + i] = value;
+      });
+      const totals = totalsMap.get(baseRowId);
+      if (totals) {
+        const donationIdx = finalHeaders.indexOf('TotalDonation');
+        const dozensIdx = finalHeaders.indexOf('TotalDozens');
+        const taxableIdx = finalHeaders.indexOf('TotalDeductibleContribution');
+        if (donationIdx >= 0) rowVals[donationIdx] = totals.donation.toFixed(2);
+        if (dozensIdx >= 0) rowVals[dozensIdx] = totals.dozens.toString();
+        if (taxableIdx >= 0) rowVals[taxableIdx] = totals.taxable.toFixed(2);
+      }
       rows.push(rowVals);
     });
 
@@ -1157,6 +1205,91 @@ export class BackupService {
         };
       })
       .sort((a, b) => a.routeDate.localeCompare(b.routeDate));
+  }
+
+  /** Base header columns holding customer details the user can edit. */
+  private findIdentityColumns(
+    baseHeaders: string[]
+  ): { index: number; field: IdentityField }[] {
+    const columns: { index: number; field: IdentityField }[] = [];
+    const lookup: Record<string, IdentityField> = {
+      name: 'name',
+      address: 'address',
+      city: 'city',
+      state: 'state',
+      zip: 'zip',
+      zipcode: 'zip',
+      notes: 'notes'
+    };
+    const seen = new Set<IdentityField>();
+    baseHeaders.forEach((header, index) => {
+      const field = lookup[header.trim().toLowerCase()];
+      if (!field || seen.has(field)) return;
+      seen.add(field);
+      columns.push({ index, field });
+    });
+    return columns;
+  }
+
+  private identityValue(delivery: Delivery, field: IdentityField): string {
+    return (delivery[field] ?? '').toString().trim();
+  }
+
+  /**
+   * Among a customer's deliveries, return the one whose details differ from
+   * the import baseline (newest updatedAt if several); null when none differ.
+   */
+  private pickEditedDelivery(
+    candidates: Delivery[],
+    baselineValues: string[],
+    identityColumns: { index: number; field: IdentityField }[]
+  ): Delivery | null {
+    if (identityColumns.length === 0) return null;
+    const edited = candidates.filter((delivery) =>
+      identityColumns.some(
+        ({ index, field }) =>
+          this.identityValue(delivery, field) !== (baselineValues[index] ?? '').trim()
+      )
+    );
+    return edited.length > 0 ? this.pickNewestDelivery(edited) : null;
+  }
+
+  private pickNewestDelivery(candidates: Delivery[]): Delivery {
+    return candidates.reduce((best, candidate) =>
+      (candidate.updatedAt ?? '') > (best.updatedAt ?? '') ? candidate : best
+    );
+  }
+
+  /** Value for a base header column on a customer added after the import. */
+  private newCustomerBaseValue(header: string, delivery: Delivery): string | null {
+    const key = header.replace(/^\ufeff/, '').trim().toLowerCase();
+    switch (key) {
+      case 'rowtype':
+        return 'Delivery';
+      case 'schedule':
+      case 'date':
+        return delivery.routeDate ?? '';
+      case 'baserowid':
+        return delivery.baseRowId;
+      case 'delivery order':
+        return String(delivery.deliveryOrder ?? 0);
+      case 'name':
+      case 'address':
+      case 'city':
+      case 'state':
+      case 'notes':
+        return this.identityValue(delivery, key);
+      case 'zip':
+      case 'zipcode':
+        return this.identityValue(delivery, 'zip');
+      case 'dozens':
+      case 'qty':
+        return String(delivery.dozens ?? 0);
+      case 'subscribed':
+        return delivery.subscribed === false ? 'FALSE' : 'TRUE';
+      default:
+        return null;
+    }
   }
 
   private resolveOrderValue(delivery: Delivery, fallback: number): number {
