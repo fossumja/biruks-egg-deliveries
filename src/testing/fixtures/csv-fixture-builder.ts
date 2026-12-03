@@ -144,3 +144,59 @@ export const buildImportStateFromDeliveries = <
     mode: options.mode ?? 'baseline'
   };
 };
+
+/** Roster headers as found in the original delivery CSV (first import). */
+export const rosterImportHeaders = [
+  'Schedule',
+  'BaseRowId',
+  'Delivery Order',
+  'Name',
+  'Address',
+  'City',
+  'State',
+  'ZIP',
+  'Dozens',
+  'Subscribed',
+  'Notes'
+];
+
+/**
+ * Build a baseline import state with full roster columns from deliveries
+ * (first delivery per baseRowId wins), as a first CSV import would store it.
+ */
+export const buildRosterImportState = <
+  T extends {
+    baseRowId: string;
+    routeDate: string;
+    deliveryOrder: number;
+    name: string;
+    address: string;
+    city: string;
+    state: string;
+    zip?: string;
+    dozens: number;
+    subscribed?: boolean;
+    notes?: string;
+  }
+>(
+  deliveries: T[]
+): CsvImportStateSeed => {
+  const rowsByBaseRowId: Record<string, string[]> = {};
+  deliveries.forEach((d) => {
+    if (rowsByBaseRowId[d.baseRowId]) return;
+    rowsByBaseRowId[d.baseRowId] = [
+      d.routeDate,
+      d.baseRowId,
+      String(d.deliveryOrder),
+      d.name,
+      d.address,
+      d.city,
+      d.state,
+      d.zip ?? '',
+      String(d.dozens),
+      d.subscribed === false ? 'FALSE' : 'TRUE',
+      d.notes ?? ''
+    ];
+  });
+  return { headers: [...rosterImportHeaders], rowsByBaseRowId, mode: 'baseline' };
+};
