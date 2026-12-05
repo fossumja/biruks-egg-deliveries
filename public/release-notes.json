@@ -1,5 +1,15 @@
 [
   {
+    "version": "v2026.12.1",
+    "date": "2026-12-05",
+    "summary": "From January 1, 2027 this app is for looking things up only: deliveries and donations go in the new app.",
+    "highlights": [
+      "From January 1 a notice at the top of every screen links to the new app (bep.fossum.me).",
+      "Nothing is locked: you can still look things up and make a Backup CSV.",
+      "Before January 1 nothing changes."
+    ]
+  },
+  {
     "version": "v2026.12.0",
     "date": "2026-12-03",
     "summary": "Backups now save each customer's current address and include customers added after the first import.",
