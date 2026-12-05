@@ -4,6 +4,7 @@ import { SwUpdate, VersionEvent } from '@angular/service-worker';
 import { Subscription } from 'rxjs';
 import { AppHeaderComponent } from './components/app-header.component';
 import { ToastComponent } from './components/toast.component';
+import { NewAppNoticeComponent } from './components/new-app-notice.component';
 
 function getCurrentRouteLink(base: string[]): string[] {
   const current = localStorage.getItem('currentRoute');
@@ -15,7 +16,7 @@ const HOVER_PREF_KEY = 'noHoverEffects';
 @Component({
   selector: 'app-root',
   standalone: true,
-  imports: [RouterOutlet, AppHeaderComponent, ToastComponent],
+  imports: [RouterOutlet, AppHeaderComponent, ToastComponent, NewAppNoticeComponent],
   templateUrl: './app.component.html',
   styleUrl: './app.component.scss'
 })
